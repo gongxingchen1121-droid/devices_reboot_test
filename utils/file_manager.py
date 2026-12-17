@@ -27,6 +27,14 @@ def validate_devices_config(devices_config):
             value = device.get(field)
             if value is None or (isinstance(value, str) and not value.strip()):
                 errors.append(f"第 {index} 台设备缺少 {field}。")
+            elif field != "baudrate" and (not isinstance(value, str) or any(
+                    char in value for char in ("\x00", "\r", "\n"))):
+                errors.append(f"第 {index} 台设备的 {field} 必须是单行字符串。")
+
+        sn = device.get("sn")
+        if isinstance(sn, str) and (any(char in sn for char in '<>:"/\\|?*')
+                                   or sn.endswith((".", " "))):
+            errors.append(f"第 {index} 台设备的 sn 包含不支持的文件名字符。")
 
         baudrate = device.get("baudrate")
         if not isinstance(baudrate, int) or isinstance(baudrate, bool) or baudrate <= 0:

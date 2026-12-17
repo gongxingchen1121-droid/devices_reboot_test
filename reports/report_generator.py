@@ -13,7 +13,8 @@ from config import (
 from utils import calc_success_rate
 
 
-def generate_summary_report(all_results, timestamp, interrupted=False, planned_reboot_count=None):
+def generate_summary_report(all_results, timestamp, interrupted=False, planned_reboot_count=None,
+                            output_dir=None):
     """生成 txt 汇总报告
 
     返回 (报告路径, PASS总数, FAIL总数, ERROR总数, 慢启动总数, 慢启动耗时列表)
@@ -121,7 +122,7 @@ def generate_summary_report(all_results, timestamp, interrupted=False, planned_r
     summary_lines.append(f"  总体成功率: {overall_rate:.2f}%（= PASS / (PASS + FAIL)）")
     summary_lines.append("=" * 80)
 
-    summary_report = os.path.join(BASE_OUTPUT_DIR, f"汇总报告_{timestamp}.txt")
+    summary_report = os.path.join(output_dir or BASE_OUTPUT_DIR, f"汇总报告_{timestamp}.txt")
     with open(summary_report, 'w', encoding='utf-8') as f:
         f.write('\n'.join(summary_lines))
 

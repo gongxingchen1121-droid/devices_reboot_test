@@ -6,10 +6,10 @@
 
 职责划分：
   * 本文件 = 取值 + 拼装（不含任何面向读者的文案）
-  * config/report_config.py = 报告里所有文字
+  * config/prod.py = 报告里所有文字
   * templates/report_template.html = 报告的结构与样式
 
-想改报告里写什么 -> 改 report_config.py
+想改报告里写什么 -> 改 config/prod.py
 想改报告长什么样 -> 改 report_template.html
 """
 
@@ -29,7 +29,7 @@ from config import (
     REPORT_TITLE, REPORT_SUBTITLE, TEST_DATE, REPORT_SUBTITLE_LINE,
     REPORT_OUTPUT_FILENAME, FIRMWARE_INFO,
     SECTION_OVERVIEW, SECTION_SUMMARY, SECTION_DEVICES,
-    SECTION_FAILURES, SECTION_CONCLUSION, SECTION_ATTACHMENTS,
+    SECTION_FAILURES, SECTION_CONCLUSION,
     LABEL_FIRMWARE, LABEL_TEST_TYPE, LABEL_DEVICE_COUNT, LABEL_TEST_PER_DEVICE,
     LABEL_TOTAL_TESTS, LABEL_TIMEOUT, LABEL_KEYWORDS,
     UNIT_DEVICE, UNIT_TIMES, UNIT_SECONDS_PER_TEST, TEMPLATE_KEYWORDS,
@@ -39,7 +39,7 @@ from config import (
     CONCLUSION_HEADING, ADVICE_HEADING,
     ADVICE_SLOW_BOOT, ADVICE_MANY_FAILURES, ADVICE_TIMEOUT_REBOOT,
     ADVICE_SERIAL_ERROR, FIXED_ADVICE,
-    ATTACHMENTS, ERROR_NOTICE_TEMPLATE, DATA_SOURCE_NOTE_TEMPLATE,
+    ERROR_NOTICE_TEMPLATE, DATA_SOURCE_NOTE_TEMPLATE,
     REPORT_FOOTER_TEMPLATE,
     MSG_NO_DATA, MSG_DEVICE_OK, MSG_DEVICE_FILE_MISSING, MSG_DEVICE_READ_FAIL,
 )
@@ -69,6 +69,11 @@ def _scan_batches(base_dir):
     for entry in os.listdir(base_dir):
         folder = os.path.join(base_dir, entry)
         if not os.path.isdir(folder):
+            continue
+        if entry.startswith("run_"):
+            # 批次目录名包含随机后缀；同秒的两次运行也不能合并。
+            for ts, files in _scan_batches(folder).items():
+                batches[f"{ts}_{entry}"] = files
             continue
         m = _FOLDER_RE.match(entry)
         if not m:
@@ -341,7 +346,8 @@ def _build_failure_section(sec_no, all_failures):
 # --------------------------------------------------------------------------
 # 五、主流程
 # --------------------------------------------------------------------------
-def generate_html_report_from_excel(excel_files=None, source_label=None, output_filename=None):
+def generate_html_report_from_excel(excel_files=None, source_label=None, output_filename=None,
+                                    output_dir=None):
     """从各设备 Excel 汇总生成 HTML 报告。
 
     ``excel_files`` 不为空时严格使用传入的本次运行文件，绝不回退到历史批次。
@@ -350,7 +356,7 @@ def generate_html_report_from_excel(excel_files=None, source_label=None, output_
     """
 
     if not DEVICE_SNS:
-        print(MSG_NO_DATA)
+        print(MSG_NO_DATA, flush=True)
         return None
 
     if excel_files is None:
@@ -362,7 +368,7 @@ def generate_html_report_from_excel(excel_files=None, source_label=None, output_
     for sn in DEVICE_SNS:
         excel_file = files.get(sn)
         if not excel_file:
-            print(safe_format(MSG_DEVICE_FILE_MISSING, sn=sn))
+            print(safe_format(MSG_DEVICE_FILE_MISSING, sn=sn), flush=True)
             continue
         if not os.path.isfile(excel_file):
             fatal_error = _read_fatal_error(excel_file, sn)
@@ -370,20 +376,20 @@ def generate_html_report_from_excel(excel_files=None, source_label=None, output_
                 d = _make_fatal_device_data(sn, fatal_error)
                 devices_data.append(d)
                 print(safe_format(MSG_DEVICE_OK, sn=sn, total=d["total"],
-                                  pass_count=d["pass"], fail=d["fail"], error=d["error"]))
+                                  pass_count=d["pass"], fail=d["fail"], error=d["error"]), flush=True)
             else:
-                print(safe_format(MSG_DEVICE_FILE_MISSING, sn=sn))
+                print(safe_format(MSG_DEVICE_FILE_MISSING, sn=sn), flush=True)
             continue
         try:
             d = _read_device(sn, excel_file)
             devices_data.append(d)
             print(safe_format(MSG_DEVICE_OK, sn=sn, total=d["total"],
-                              pass_count=d["pass"], fail=d["fail"], error=d["error"]))
+                              pass_count=d["pass"], fail=d["fail"], error=d["error"]), flush=True)
         except Exception as e:
-            print(safe_format(MSG_DEVICE_READ_FAIL, sn=sn, error=e))
+            print(safe_format(MSG_DEVICE_READ_FAIL, sn=sn, error=e), flush=True)
 
     if not devices_data:
-        print(MSG_NO_DATA)
+        print(MSG_NO_DATA, flush=True)
         return None
 
     # ---- 汇总 ----
@@ -412,8 +418,7 @@ def generate_html_report_from_excel(excel_files=None, source_label=None, output_
     sec_failures = cn_number(idx)
     if all_failures:
         idx += 1
-    sec_conclusion = cn_number(idx); idx += 1
-    sec_attachments = cn_number(idx)
+    sec_conclusion = cn_number(idx)
 
     # ---- 概况表数值 ----
     per_device = {d["total"] for d in devices_data}
@@ -443,13 +448,11 @@ def generate_html_report_from_excel(excel_files=None, source_label=None, output_
         "SEC_SUMMARY": sec_summary,
         "SEC_DEVICES": sec_devices,
         "SEC_CONCLUSION": sec_conclusion,
-        "SEC_ATTACHMENTS": sec_attachments,
 
         "TITLE_OVERVIEW": _esc(SECTION_OVERVIEW),
         "TITLE_SUMMARY": _esc(SECTION_SUMMARY),
         "TITLE_DEVICES": _esc(SECTION_DEVICES),
         "TITLE_CONCLUSION": _esc(SECTION_CONCLUSION),
-        "TITLE_ATTACHMENTS": _esc(SECTION_ATTACHMENTS),
 
         "LABEL_FIRMWARE": _esc(LABEL_FIRMWARE),
         "FIRMWARE_VALUE": "<br>".join(_esc(x) for x in FIRMWARE_INFO),
@@ -464,9 +467,10 @@ def generate_html_report_from_excel(excel_files=None, source_label=None, output_
         "LABEL_TIMEOUT": _esc(LABEL_TIMEOUT),
         "TIMEOUT_VALUE": f"{MAX_BOOT_TIMEOUT_SECONDS} {UNIT_SECONDS_PER_TEST}",
         "LABEL_KEYWORDS": _esc(LABEL_KEYWORDS),
-        "KEYWORDS_VALUE": safe_format(TEMPLATE_KEYWORDS,
+        "KEYWORDS_VALUE": (safe_format(TEMPLATE_KEYWORDS,
                                       kw1=_esc(SUCCESS_KEYWORD),
-                                      kw2=_esc(SUCCESS_KEYWORD2)),
+                                      kw2=_esc(SUCCESS_KEYWORD2))
+                           if SUCCESS_KEYWORD2 else f'"{_esc(SUCCESS_KEYWORD)}"'),
 
         "CARD_TOTAL_LABEL": _esc(CARD_LABEL_TOTAL),
         "CARD_TOTAL_VALUE": totals["total"],
@@ -498,7 +502,6 @@ def generate_html_report_from_excel(excel_files=None, source_label=None, output_
         "ADVICES": "\n".join(f"                <li>{a}</li>"
                              for a in _build_advices(devices_data, overall_rate, totals)),
 
-        "ATTACHMENTS": "\n".join(f"            <li>{_esc(a)}</li>" for a in ATTACHMENTS),
         "FOOTER": safe_format(REPORT_FOOTER_TEMPLATE,
                               generate_time=datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
     }
@@ -507,12 +510,13 @@ def generate_html_report_from_excel(excel_files=None, source_label=None, output_
     template_text = _load_template()
     html_content = Template(template_text).safe_substitute(subs)
 
-    os.makedirs(BASE_OUTPUT_DIR, exist_ok=True)
-    output_path = os.path.join(BASE_OUTPUT_DIR, output_filename or REPORT_OUTPUT_FILENAME)
+    report_dir = output_dir or BASE_OUTPUT_DIR
+    os.makedirs(report_dir, exist_ok=True)
+    output_path = os.path.join(report_dir, output_filename or REPORT_OUTPUT_FILENAME)
     with open(output_path, 'w', encoding='utf-8') as f:
         f.write(html_content)
 
-    print(f"✅ HTML报告已生成：{output_path}")
+    print(f"✅ HTML报告已生成：{output_path}", flush=True)
     return output_path
 
 
